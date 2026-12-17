@@ -25,7 +25,7 @@ pipeline {
     triggers { githubPush() }   // the GitHub webhook starts every build; nobody clicks "Build now"
 
     environment {
-        IMAGE_NAME           = 'yourdockerhub/helpdesk'            // <- change to your Docker Hub repo
+        IMAGE_NAME           = 'deekshahemanth/helpdesk'            // <- change to your Docker Hub repo
         TEST_IMAGE           = "helpdesk:test-${BUILD_NUMBER}"
         COMPOSE_PROJECT_NAME = "helpdesk-ci-${BUILD_NUMBER}"
         COMPOSE_FILE         = 'docker-compose.test.yml'
