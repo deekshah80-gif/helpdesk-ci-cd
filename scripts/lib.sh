@@ -43,7 +43,7 @@ switch_to() {
 live_build_is() {
   local i
   for i in 1 2 3 4 5; do
-    if docker exec "$PROXY" wget -qO- http://localhost/health 2>/dev/null | grep -q "\"build\":\"$1\""; then
+    if docker exec "$PROXY" wget -qO- http://127.0.0.1/health 2>/dev/null | grep -q "\"build\":\"$1\""; then
       return 0
     fi
     sleep 1
