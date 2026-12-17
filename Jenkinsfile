@@ -55,7 +55,7 @@ pipeline {
                     steps { sh 'docker run --rm "$TEST_IMAGE" flake8 app tests' }
                 }
                 stage('Unit tests') {
-                    steps { sh 'docker run --rm "$TEST_IMAGE" python -m pytesttests/unit -q' }
+                    steps { sh 'docker run --rm "$TEST_IMAGE" python -m pytest tests/unit -q' }
                 }
             }
             post { success { script { slack('good', ':white_check_mark: Lint and unit tests passed') } } }
