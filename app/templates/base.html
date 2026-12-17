@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}HelpDesk{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{% macro build_info() %}
+  <dl class="build" id="build-banner" aria-label="Deployed version">
+    <div><dt>Build</dt><dd id="build-number">{{ build.number }}</dd></div>
+    <div><dt>Commit</dt><dd id="build-commit">{{ build.commit }}</dd></div>
+    <div><dt>Deployed</dt><dd id="build-deployed">{{ build.deployed }}</dd></div>
+  </dl>
+{% endmacro %}
+{% if user %}
+<div class="shell">
+  <aside class="rail">
+    <a class="brand" href="/tickets">HelpDesk</a>
+    <nav aria-label="Main">
+      <a href="/tickets" {% if active == 'tickets' %}aria-current="page"{% endif %}>Tickets</a>
+      <a href="/tickets/new" {% if active == 'new' %}aria-current="page"{% endif %}>Raise ticket</a>
+      {% if user['role'] == 'admin' %}
+      <a href="/admin" {% if active == 'admin' %}aria-current="page"{% endif %}>Dashboard</a>
+      {% endif %}
+    </nav>
+    <div class="rail-foot">
+      <p class="who">{{ user['full_name'] }}<span class="role" id="current-role">{{ user['role'] }}</span></p>
+      <form method="post" action="/logout"><button type="submit" id="logout-btn" class="link">Sign out</button></form>
+      {{ build_info() }}
+    </div>
+  </aside>
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<main class="auth-main">
+  {{ self.content() }}
+  {{ build_info() }}
+</main>
+{% endif %}
+</body>
+</html>

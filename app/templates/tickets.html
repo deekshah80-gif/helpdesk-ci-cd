@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Tickets · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>{% if user['role'] == 'customer' %}Your tickets{% else %}Ticket queue{% endif %}</h1>
+  <a class="btn primary" href="/tickets/new" id="raise-ticket-btn">Raise ticket</a>
+</header>
+
+<nav class="tabs" aria-label="Filter by status">
+  <a href="/tickets" {% if not current_status and not mine %}aria-current="page"{% endif %}>All <span>{{ counts.values()|sum }}</span></a>
+  {% for s in statuses %}
+  <a href="/tickets?status={{ s|urlencode }}" {% if current_status == s %}aria-current="page"{% endif %}>{{ s }} <span>{{ counts.get(s, 0) }}</span></a>
+  {% endfor %}
+  {% if user['role'] != 'customer' %}
+  <a href="/tickets?mine=1" class="tab-right" {% if mine %}aria-current="page"{% endif %}>Assigned to me</a>
+  {% endif %}
+</nav>
+
+{% if tickets %}
+<div class="table-wrap">
+<table class="tickets" id="ticket-table">
+  <thead><tr><th>#</th><th>Title</th><th>Priority</th><th>Status</th><th>Requester</th><th>Assigned</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for t in tickets %}
+  <tr class="ticket-row prio-{{ t['priority']|lower }}">
+    <td class="num">{{ t['id'] }}</td>
+    <td><a href="/tickets/{{ t['id'] }}" class="ticket-link">{{ t['title'] }}</a><div class="sub">{{ t['category'] }}</div></td>
+    <td>{{ t['priority'] }}</td>
+    <td><span class="pill st-{{ t['status']|lower|replace(' ', '-') }}">{{ t['status'] }}</span></td>
+    <td>{{ t['requester'] }}</td>
+    <td>{{ t['agent_name'] or 'Unassigned' }}</td>
+    <td>{{ t['updated_at']|fmt }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty" id="empty-state">
+  <p>No tickets here yet.</p>
+  <p><a class="btn" href="/tickets/new">Raise a ticket</a> when something breaks.</p>
+</div>
+{% endif %}
+{% endblock %}

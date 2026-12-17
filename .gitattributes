@@ -1,0 +1,4 @@
+# Shell scripts must keep Unix line endings or they fail inside Linux containers (matters on Windows).
+*.sh text eol=lf
+Dockerfile text eol=lf
+Jenkinsfile* text eol=lf

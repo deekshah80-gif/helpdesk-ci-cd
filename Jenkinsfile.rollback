@@ -1,0 +1,23 @@
+// Triggered by the /rollback Slack command (see slack_bridge). Create a Pipeline job named
+// "helpdesk-rollback" that uses this file as its Script Path.
+
+def slack(String color, String text) {
+    try {
+        slackSend(channel: env.SLACK_CHANNEL ?: '#ci-cd', color: color, tokenCredentialId: 'slack-token',
+                  message: "${text}\n${env.JOB_NAME} #${env.BUILD_NUMBER}")
+    } catch (err) {
+        echo "Slack notification skipped: ${err.message}"
+    }
+}
+
+pipeline {
+    agent any
+    stages {
+        stage('Checkout') { steps { checkout scm } }
+        stage('Rollback') { steps { sh './scripts/rollback.sh' } }
+    }
+    post {
+        success { script { slack('warning', ':rewind: *Rolled back* to the previous version') } }
+        failure { script { slack('danger', ':x: Rollback failed. Check the console log.') } }
+    }
+}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Raise ticket · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Raise ticket</h1></header>
+<form method="post" action="/tickets/new" class="card form stack">
+  {% if error %}<p class="alert" id="form-error" role="alert">{{ error }}</p>{% endif %}
+  <label>Title <input id="title" name="title" maxlength="120" required value="{{ form.get('title', '') }}"></label>
+  <label>What is going wrong?
+    <textarea id="description" name="description" rows="6" required>{{ form.get('description', '') }}</textarea>
+  </label>
+  <div class="row">
+    <label>Priority
+      <select id="priority" name="priority">
+        {% for p in priorities %}<option {% if (form.get('priority') or 'Medium') == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Category
+      <select id="category" name="category">
+        {% for c in categories %}<option {% if (form.get('category') or 'Other') == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+  <div><button type="submit" id="submit-ticket" class="btn primary">Raise ticket</button></div>
+</form>
+{% endblock %}

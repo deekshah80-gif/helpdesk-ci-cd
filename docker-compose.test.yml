@@ -1,0 +1,37 @@
+# Throwaway test environment used by the Selenium stage: the freshly built app,
+# a Chrome container, and a test runner that drives the browser.
+# Usage (from Jenkins): IMAGE=helpdesk:123 TEST_IMAGE=helpdesk:test-123 docker compose -f docker-compose.test.yml up ...
+services:
+  app:
+    image: ${IMAGE:?set IMAGE}
+    environment:
+      DB_PATH: /tmp/test.db
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  chrome:
+    image: selenium/standalone-chrome:4.25.0
+    shm_size: 2gb
+    healthcheck:
+      test: ["CMD", "/opt/bin/check-grid.sh", "--host", "0.0.0.0", "--port", "4444"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  tests:
+    image: ${TEST_IMAGE:?set TEST_IMAGE}
+    depends_on:
+      app:
+        condition: service_healthy
+      chrome:
+        condition: service_healthy
+    environment:
+      BASE_URL: http://app:8000
+      SELENIUM_REMOTE_URL: http://chrome:4444/wd/hub
+    command: >
+      pytest tests/selenium -v
+      --html=reports/report.html --self-contained-html
+      --junitxml=reports/selenium.xml

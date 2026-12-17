@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head"><h1>Dashboard</h1></header>
+
+<section class="stats" aria-label="Ticket totals">
+  <div class="stat"><span class="n" id="stat-total">{{ total }}</span><span class="l">All tickets</span></div>
+  {% for s, n in status_counts.items() %}
+  <div class="stat st-{{ s|lower|replace(' ', '-') }}"><span class="n" id="stat-{{ s|lower|replace(' ', '-') }}">{{ n }}</span><span class="l">{{ s }}</span></div>
+  {% endfor %}
+  <div class="stat"><span class="n" id="stat-avg">{% if avg_hours is not none %}{{ avg_hours }} h{% else %}none yet{% endif %}</span><span class="l">Average time to resolve</span></div>
+</section>
+
+<div class="two-col">
+  <section class="card">
+    <h2>Tickets by category</h2>
+    <ul class="bars" id="bars-category">
+      {% for b in category_bars %}
+      <li><span>{{ b.label }}</span><div class="track"><div class="fill" style="width: {{ b.pct }}%"></div></div><b>{{ b.count }}</b></li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Tickets by priority</h2>
+    <ul class="bars" id="bars-priority">
+      {% for b in priority_bars %}
+      <li><span>{{ b.label }}</span><div class="track"><div class="fill prio-{{ b.label|lower }}" style="width: {{ b.pct }}%"></div></div><b>{{ b.count }}</b></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card">
+  <h2>People</h2>
+  {% if error %}<p class="alert" id="user-error" role="alert">{{ error }}</p>{% endif %}
+  <table class="plain" id="user-table">
+    <thead><tr><th>Name</th><th>Username</th><th>Role</th></tr></thead>
+    <tbody>{% for u in users %}<tr><td>{{ u['full_name'] }}</td><td>{{ u['username'] }}</td><td>{{ u['role'] }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <form method="post" action="/admin/users" class="row add-user">
+    <label>Name <input name="full_name" required></label>
+    <label>Username <input name="username" required></label>
+    <label>Password <input name="password" type="password" minlength="6" required></label>
+    <label>Role
+      <select name="role">{% for r in roles %}<option>{{ r }}</option>{% endfor %}</select>
+    </label>
+    <button class="btn" type="submit">Add person</button>
+  </form>
+</section>
+{% endblock %}

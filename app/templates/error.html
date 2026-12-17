@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · HelpDesk{% endblock %}
+{% block content %}
+<section class="card auth-card">
+  <h1 id="error-title">{{ title }}</h1>
+  <p id="error-detail">{{ detail }}</p>
+  <p><a class="btn" href="/">Back to tickets</a></p>
+</section>
+{% endblock %}

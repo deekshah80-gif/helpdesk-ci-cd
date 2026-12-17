@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in · HelpDesk{% endblock %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Sign in to HelpDesk</h1>
+  {% if error %}<p class="alert" id="login-error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/login" class="stack">
+    <label>Username <input id="username" name="username" autocomplete="username" required autofocus></label>
+    <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="login-btn" class="btn primary">Sign in</button>
+  </form>
+  <details class="demo">
+    <summary>Demo accounts</summary>
+    <table>
+      <tr><th>customer</th><td>customer123</td><td>raises tickets</td></tr>
+      <tr><th>agent</th><td>agent123</td><td>works the queue</td></tr>
+      <tr><th>admin</th><td>admin123</td><td>sees the dashboard</td></tr>
+    </table>
+  </details>
+</section>
+{% endblock %}
