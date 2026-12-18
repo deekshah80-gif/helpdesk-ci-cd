@@ -125,6 +125,57 @@ def test_comments_are_added_to_the_activity_feed(client):
     assert "Still broken after reboot" in client.get(f"/tickets/{ticket_id}").text
 
 
+# ---- role views & internal notes
+
+def test_roles_receive_different_ticket_views(client):
+    login(client, "customer")
+    customer_page = client.get("/tickets").text
+    assert "hd-customer-hero" in customer_page
+    assert "hd-agent-kpis" not in customer_page
+
+    login(client, "agent")
+    agent_page = client.get("/tickets").text
+    assert "hd-agent-kpis" in agent_page
+    assert "hd-customer-hero" not in agent_page
+
+
+def test_agent_urgent_queue_filter(client):
+    login(client, "customer")
+    raise_ticket(client, "Low priority task", priority="Low")
+    raise_ticket(client, "Server down now", priority="Urgent")
+
+    login(client, "agent")
+    filtered = client.get("/tickets?urgent=1").text
+    assert "Server down now" in filtered
+    assert "Low priority task" not in filtered
+
+
+def test_internal_notes_are_hidden_from_customers(client):
+    login(client, "customer")
+    ticket_id = raise_ticket(client, "Internal note check")
+
+    login(client, "agent")
+    resp = client.post(
+        f"/tickets/{ticket_id}/comment",
+        data={"body": "Escalated to network team", "kind": "internal"},
+    )
+    assert resp.status_code == 303
+    assert "Escalated to network team" in client.get(f"/tickets/{ticket_id}").text
+
+    login(client, "customer")
+    assert "Escalated to network team" not in client.get(f"/tickets/{ticket_id}").text
+
+
+def test_customer_cannot_post_internal_note(client):
+    login(client, "customer")
+    ticket_id = raise_ticket(client)
+    resp = client.post(
+        f"/tickets/{ticket_id}/comment",
+        data={"body": "Trying internal", "kind": "internal"},
+    )
+    assert resp.status_code == 403
+
+
 # ---- admin
 
 def test_customer_cannot_open_admin_dashboard(client):

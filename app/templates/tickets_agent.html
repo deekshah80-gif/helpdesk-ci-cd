@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Ticket queue · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="hd-eyebrow">Agent workbench</p>
+    <h1>Ticket queue</h1>
+  </div>
+  <a class="btn" href="/tickets/new" id="raise-ticket-btn">Log ticket</a>
+</header>
+
+<section class="hd-agent-kpis" aria-label="Queue metrics">
+  <a class="hd-kpi {% if current_status == 'Open' %}hd-kpi-active{% endif %}" href="/tickets?status=Open">
+    <span>{{ counts.get('Open', 0) }}</span><small>Open</small>
+  </a>
+  <a class="hd-kpi hd-kpi-warn {% if unassigned %}hd-kpi-active{% endif %}" href="/tickets?unassigned=1">
+    <span>{{ staff_counts.get('unassigned', 0) }}</span><small>Unassigned</small>
+  </a>
+  <a class="hd-kpi hd-kpi-urgent {% if urgent %}hd-kpi-active{% endif %}" href="/tickets?urgent=1">
+    <span>{{ staff_counts.get('urgent', 0) }}</span><small>High / Urgent active</small>
+  </a>
+  <a class="hd-kpi {% if mine %}hd-kpi-active{% endif %}" href="/tickets?mine=1">
+    <span>{{ staff_counts.get('mine', 0) }}</span><small>Assigned to me</small>
+  </a>
+</section>
+
+<nav class="tabs" aria-label="Filter queue">
+  <a href="/tickets" {% if not current_status and not mine and not unassigned and not urgent %}aria-current="page"{% endif %}>All <span>{{ counts.values()|sum }}</span></a>
+  <a href="/tickets?unassigned=1" {% if unassigned %}aria-current="page"{% endif %}>Unassigned <span>{{ staff_counts.get('unassigned', 0) }}</span></a>
+  <a href="/tickets?urgent=1" {% if urgent %}aria-current="page"{% endif %}>High / Urgent <span>{{ staff_counts.get('urgent', 0) }}</span></a>
+  {% for s in statuses %}
+  <a href="/tickets?status={{ s|urlencode }}" {% if current_status == s %}aria-current="page"{% endif %}>{{ s }} <span>{{ counts.get(s, 0) }}</span></a>
+  {% endfor %}
+  <a href="/tickets?mine=1" class="tab-right" {% if mine %}aria-current="page"{% endif %}>Assigned to me</a>
+</nav>
+
+{% if tickets %}
+<div class="table-wrap">
+<table class="tickets" id="ticket-table">
+  <thead>
+    <tr><th>#</th><th>Issue</th><th>Priority</th><th>Status</th><th>Requester</th><th>Owner</th><th>Updated</th><th>Action</th></tr>
+  </thead>
+  <tbody>
+  {% for t in tickets %}
+  <tr class="ticket-row prio-{{ t['priority']|lower }}">
+    <td class="num">{{ t['id'] }}</td>
+    <td><a href="/tickets/{{ t['id'] }}" class="ticket-link">{{ t['title'] }}</a><div class="sub">{{ t['category'] }}</div></td>
+    <td><span class="prio-text prio-{{ t['priority']|lower }}">{{ t['priority'] }}</span></td>
+    <td><span class="pill st-{{ t['status']|lower|replace(' ', '-') }}">{{ t['status'] }}</span></td>
+    <td>{{ t['requester'] }}</td>
+    <td>{{ t['agent_name'] or 'Unassigned' }}</td>
+    <td>{{ t['updated_at']|fmt }}</td>
+    <td>
+      {% if not t['assigned_to'] %}
+      <form method="post" action="/tickets/{{ t['id'] }}/assign">
+        <button type="submit" class="btn hd-btn-sm">Take</button>
+      </form>
+      {% else %}
+      <a href="/tickets/{{ t['id'] }}" class="hd-link-sm">Open</a>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty" id="empty-state">
+  <p>Queue is clear for this filter.</p>
+</div>
+{% endif %}
+{% endblock %}

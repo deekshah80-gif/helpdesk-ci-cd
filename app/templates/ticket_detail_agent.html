@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Queue #{{ ticket['id'] }} · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="crumb"><a href="/tickets">Ticket queue</a> / <span class="num">#{{ ticket['id'] }}</span></p>
+    <h1 id="ticket-title">{{ ticket['title'] }}</h1>
+  </div>
+  <span class="pill big st-{{ ticket['status']|lower|replace(' ', '-') }}" id="ticket-status">{{ ticket['status'] }}</span>
+</header>
+
+<ol class="stepper" aria-label="Ticket progress">
+  {% for s in statuses %}
+  <li class="{% if loop.index0 < step %}done{% elif loop.index0 == step %}current{% endif %}">{{ s }}</li>
+  {% endfor %}
+</ol>
+
+<div class="detail-grid">
+  <section class="card">
+    <h2>Customer report</h2>
+    <p class="prose">{{ ticket['description'] }}</p>
+  </section>
+  <aside class="card facts">
+    <h2>Queue controls</h2>
+    <dl>
+      <dt>Priority</dt><dd class="prio-text prio-{{ ticket['priority']|lower }}" id="ticket-priority">{{ ticket['priority'] }}</dd>
+      <dt>Category</dt><dd>{{ ticket['category'] }}</dd>
+      <dt>Requester</dt><dd>{{ ticket['requester'] }}</dd>
+      <dt>Owner</dt><dd id="ticket-agent">{{ ticket['agent_name'] or 'Unassigned' }}</dd>
+      <dt>Raised</dt><dd>{{ ticket['created_at']|fmt }}</dd>
+      <dt>Updated</dt><dd>{{ ticket['updated_at']|fmt }}</dd>
+    </dl>
+    <div class="actions">
+      {% if ticket['assigned_to'] != user['id'] %}
+      <form method="post" action="/tickets/{{ ticket['id'] }}/assign"><button class="btn primary" id="assign-btn">Take ticket</button></form>
+      {% endif %}
+      {% for s in statuses if s != ticket['status'] %}
+      <form method="post" action="/tickets/{{ ticket['id'] }}/status">
+        <input type="hidden" name="status" value="{{ s }}">
+        <button class="btn" id="status-{{ s|lower|replace(' ', '-') }}">Mark {{ s|lower }}</button>
+      </form>
+      {% endfor %}
+    </div>
+  </aside>
+</div>
+
+<section class="card activity">
+  <h2>Activity &amp; internal notes</h2>
+  <ul class="feed" id="activity-feed">
+    {% for c in comments %}
+    <li class="{{ c['kind'] }} {% if c['kind'] == 'internal' %}hd-note-internal{% endif %}">
+      {% if c['kind'] == 'event' %}
+        <span>{{ c['body'] }}</span> <time>{{ c['created_at']|fmt }}</time>
+      {% else %}
+        <p class="by">
+          {{ c['full_name'] }} <span class="role">{{ c['role'] }}</span>
+          {% if c['kind'] == 'internal' %}<span class="hd-badge-internal">Internal only</span>{% endif %}
+          <time>{{ c['created_at']|fmt }}</time>
+        </p>
+        <p class="prose">{{ c['body'] }}</p>
+      {% endif %}
+    </li>
+    {% else %}
+    <li class="event"><span>No activity yet. Post a reply or an internal note below.</span></li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/tickets/{{ ticket['id'] }}/comment" class="stack">
+    <div class="hd-reply-mode" role="radiogroup" aria-label="Reply visibility">
+      <label class="hd-radio"><input type="radio" name="kind" value="comment" checked> Public reply (customer sees this)</label>
+      <label class="hd-radio hd-radio-internal"><input type="radio" name="kind" value="internal"> Internal note (staff only)</label>
+    </div>
+    <label>Message <textarea id="comment-body" name="body" rows="3" required></textarea></label>
+    <div><button type="submit" id="comment-btn" class="btn primary">Post message</button></div>
+  </form>
+</section>
+{% endblock %}

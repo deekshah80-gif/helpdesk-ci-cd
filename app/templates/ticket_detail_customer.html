@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Request #{{ ticket['id'] }} · HelpDesk{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <p class="crumb"><a href="/tickets">My tickets</a> / <span class="num">#{{ ticket['id'] }}</span></p>
+    <h1 id="ticket-title">{{ ticket['title'] }}</h1>
+  </div>
+  <span class="pill big st-{{ ticket['status']|lower|replace(' ', '-') }}" id="ticket-status">{{ ticket['status'] }}</span>
+</header>
+
+<ol class="stepper" aria-label="Ticket progress">
+  {% for s in statuses %}
+  <li class="{% if loop.index0 < step %}done{% elif loop.index0 == step %}current{% endif %}">{{ s }}</li>
+  {% endfor %}
+</ol>
+
+<div class="detail-grid">
+  <section class="card">
+    <h2>What you reported</h2>
+    <p class="prose">{{ ticket['description'] }}</p>
+  </section>
+  <aside class="card facts">
+    <h2>Request details</h2>
+    <dl>
+      <dt>Priority</dt><dd class="prio-text prio-{{ ticket['priority']|lower }}" id="ticket-priority">{{ ticket['priority'] }}</dd>
+      <dt>Category</dt><dd>{{ ticket['category'] }}</dd>
+      <dt>Support agent</dt><dd id="ticket-agent">{{ ticket['agent_name'] or 'Waiting for assignment' }}</dd>
+      <dt>Raised</dt><dd>{{ ticket['created_at']|fmt }}</dd>
+      <dt>Last update</dt><dd>{{ ticket['updated_at']|fmt }}</dd>
+    </dl>
+  </aside>
+</div>
+
+<section class="card activity">
+  <h2>Conversation</h2>
+  <ul class="feed" id="activity-feed">
+    {% for c in comments %}
+    <li class="{{ c['kind'] }}">
+      {% if c['kind'] == 'event' %}
+        <span>{{ c['body'] }}</span> <time>{{ c['created_at']|fmt }}</time>
+      {% else %}
+        <p class="by">{{ c['full_name'] }} <span class="role">{{ c['role'] }}</span> <time>{{ c['created_at']|fmt }}</time></p>
+        <p class="prose">{{ c['body'] }}</p>
+      {% endif %}
+    </li>
+    {% else %}
+    <li class="event"><span>No updates yet. Add a message below if you have more details.</span></li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/tickets/{{ ticket['id'] }}/comment" class="stack">
+    <label>Reply to support <textarea id="comment-body" name="body" rows="3" placeholder="Share error details, steps to reproduce, or follow-up info..." required></textarea></label>
+    <div><button type="submit" id="comment-btn" class="btn primary">Send reply</button></div>
+  </form>
+</section>
+{% endblock %}

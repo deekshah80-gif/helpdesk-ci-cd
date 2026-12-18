@@ -184,7 +184,13 @@ def notify_slack(ticket_id, title, priority, requester):
 
 
 @app.get("/tickets")
-def ticket_list(request: Request, status: str = "", mine: str = ""):
+def ticket_list(
+    request: Request,
+    status: str = "",
+    mine: str = "",
+    unassigned: str = "",
+    urgent: str = "",
+):
     user = require_user(request)
     is_staff = user["role"] in ("agent", "admin")
     scope, scope_args = "", []
@@ -194,9 +200,15 @@ def ticket_list(request: Request, status: str = "", mine: str = ""):
     if status in STATUSES:
         where.append("t.status = ?")
         args.append(status)
-    if mine and is_staff:
+    if is_staff and mine:
         where.append("t.assigned_to = ?")
         args.append(user["id"])
+    elif is_staff and unassigned:
+        where.append("t.assigned_to IS NULL")
+    elif is_staff and urgent:
+        where.append(
+            "t.priority IN ('High', 'Urgent') AND t.status IN ('Open', 'In Progress')"
+        )
     sql = TICKET_SELECT + (scope or " WHERE 1=1")
     for clause in where:
         sql += " AND " + clause
@@ -206,8 +218,26 @@ def ticket_list(request: Request, status: str = "", mine: str = ""):
         counts = dict(conn.execute(
             "SELECT t.status, COUNT(*) FROM tickets t" + scope + " GROUP BY t.status",
             scope_args).fetchall())
-    return render(request, "tickets.html", user=user, active="tickets", tickets=tickets,
-                  counts=counts, statuses=STATUSES, current_status=status, mine=bool(mine))
+        staff_counts = {}
+        if is_staff:
+            staff_counts["unassigned"] = conn.execute(
+                "SELECT COUNT(*) FROM tickets WHERE assigned_to IS NULL"
+            ).fetchone()[0]
+            staff_counts["mine"] = conn.execute(
+                "SELECT COUNT(*) FROM tickets WHERE assigned_to = ?",
+                (user["id"],),
+            ).fetchone()[0]
+            staff_counts["urgent"] = conn.execute(
+                "SELECT COUNT(*) FROM tickets "
+                "WHERE priority IN ('High', 'Urgent') AND status IN ('Open', 'In Progress')"
+            ).fetchone()[0]
+    template_name = "tickets_agent.html" if is_staff else "tickets_customer.html"
+    return render(
+        request, template_name, user=user, active="tickets", tickets=tickets,
+        counts=counts, statuses=STATUSES, current_status=status,
+        mine=bool(mine), unassigned=bool(unassigned), urgent=bool(urgent),
+        staff_counts=staff_counts,
+    )
 
 
 @app.get("/tickets/new")
@@ -251,16 +281,24 @@ def create_ticket(request: Request, background: BackgroundTasks, title: str = Fo
 @app.get("/tickets/{ticket_id}")
 def ticket_detail(request: Request, ticket_id: int):
     user = require_user(request)
+    is_staff = user["role"] in ("agent", "admin")
     with db.connect() as conn:
         ticket = get_ticket(conn, ticket_id)
         if not can_view(user, ticket):
             raise HTTPException(403, "You can only open tickets that you raised.")
-        comments = conn.execute(
-            "SELECT c.*, u.full_name, u.role FROM comments c JOIN users u ON u.id = c.user_id "
-            "WHERE c.ticket_id = ? ORDER BY c.id", (ticket_id,)).fetchall()
-    return render(request, "ticket_detail.html", user=user, active="tickets", ticket=ticket,
-                  comments=comments, statuses=STATUSES,
-                  step=STATUSES.index(ticket["status"]))
+        comment_sql = (
+            "SELECT c.*, u.full_name, u.role FROM comments c "
+            "JOIN users u ON u.id = c.user_id WHERE c.ticket_id = ?"
+        )
+        if not is_staff:
+            comment_sql += " AND c.kind != 'internal'"
+        comment_sql += " ORDER BY c.id"
+        comments = conn.execute(comment_sql, (ticket_id,)).fetchall()
+    template_name = "ticket_detail_agent.html" if is_staff else "ticket_detail_customer.html"
+    return render(
+        request, template_name, user=user, active="tickets", ticket=ticket,
+        comments=comments, statuses=STATUSES, step=STATUSES.index(ticket["status"]),
+    )
 
 
 @app.post("/tickets/{ticket_id}/status")
@@ -291,15 +329,20 @@ def assign_ticket(request: Request, ticket_id: int):
 
 
 @app.post("/tickets/{ticket_id}/comment")
-def comment(request: Request, ticket_id: int, body: str = Form("")):
+def comment(request: Request, ticket_id: int, body: str = Form(""), kind: str = Form("comment")):
     user = require_user(request)
+    is_staff = user["role"] in ("agent", "admin")
     body = body.strip()
+    if kind not in ("comment", "internal"):
+        raise HTTPException(400, "Invalid comment type.")
+    if kind == "internal" and not is_staff:
+        raise HTTPException(403, "Only agents and admins can post internal notes.")
     with db.connect() as conn:
         ticket = get_ticket(conn, ticket_id)
         if not can_view(user, ticket):
             raise HTTPException(403, "You can only comment on tickets that you raised.")
         if body:
-            add_comment(conn, ticket_id, user["id"], body)
+            add_comment(conn, ticket_id, user["id"], body, kind=kind)
             conn.execute("UPDATE tickets SET updated_at = ? WHERE id = ?", (db.now(), ticket_id))
     return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
 

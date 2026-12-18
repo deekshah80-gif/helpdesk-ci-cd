@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}My tickets · HelpDesk{% endblock %}
+{% block content %}
+<section class="hd-customer-hero">
+  <div>
+    <p class="hd-eyebrow">Support portal</p>
+    <h1>Hi {{ user['full_name'].split(' ')[0] }}, need help with something?</h1>
+    <p class="hd-sub">Track your open requests or raise a new ticket for our support team.</p>
+  </div>
+  <a class="btn primary" href="/tickets/new" id="raise-ticket-btn">Raise a ticket</a>
+</section>
+
+<section class="hd-summary-strip" aria-label="Your ticket summary">
+  <div class="hd-summary-card">
+    <span class="hd-summary-num">{{ counts.get('Open', 0) + counts.get('In Progress', 0) }}</span>
+    <span class="hd-summary-label">Active requests</span>
+  </div>
+  <div class="hd-summary-card">
+    <span class="hd-summary-num">{{ counts.get('Open', 0) }}</span>
+    <span class="hd-summary-label">Waiting for agent</span>
+  </div>
+  <div class="hd-summary-card">
+    <span class="hd-summary-num">{{ counts.get('Resolved', 0) + counts.get('Closed', 0) }}</span>
+    <span class="hd-summary-label">Resolved</span>
+  </div>
+</section>
+
+<nav class="tabs" aria-label="Filter your tickets">
+  <a href="/tickets" {% if not current_status %}aria-current="page"{% endif %}>All <span>{{ counts.values()|sum }}</span></a>
+  {% for s in statuses %}
+  <a href="/tickets?status={{ s|urlencode }}" {% if current_status == s %}aria-current="page"{% endif %}>{{ s }} <span>{{ counts.get(s, 0) }}</span></a>
+  {% endfor %}
+</nav>
+
+{% if tickets %}
+<div class="hd-card-list" id="ticket-table">
+  {% for t in tickets %}
+  <article class="hd-request-card prio-{{ t['priority']|lower }}">
+    <div class="hd-request-main">
+      <p class="hd-request-meta">
+        <span class="num">#{{ t['id'] }}</span> · {{ t['category'] }} · {{ t['priority'] }} priority
+      </p>
+      <h2><a href="/tickets/{{ t['id'] }}" class="ticket-link">{{ t['title'] }}</a></h2>
+      <p class="hd-request-agent">
+        {% if t['agent_name'] %}
+          Handled by <strong>{{ t['agent_name'] }}</strong>
+        {% else %}
+          Waiting for an agent to pick this up
+        {% endif %}
+      </p>
+    </div>
+    <div class="hd-request-side">
+      <span class="pill st-{{ t['status']|lower|replace(' ', '-') }}">{{ t['status'] }}</span>
+      <time>Updated {{ t['updated_at']|fmt }}</time>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="empty" id="empty-state">
+  <p>You do not have any requests in this view yet.</p>
+  <p><a class="btn primary" href="/tickets/new">Raise your first ticket</a></p>
+</div>
+{% endif %}
+{% endblock %}

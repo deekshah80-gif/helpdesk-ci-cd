@@ -6,7 +6,7 @@
   <title>{% block title %}HelpDesk{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="role-{{ user['role'] if user else 'guest' }}">
 {% macro build_info() %}
   <dl class="build" id="build-banner" aria-label="Deployed version">
     <div><dt>Build</dt><dd id="build-number">{{ build.number }}</dd></div>
@@ -19,8 +19,13 @@
   <aside class="rail">
     <a class="brand" href="/tickets">HelpDesk</a>
     <nav aria-label="Main">
-      <a href="/tickets" {% if active == 'tickets' %}aria-current="page"{% endif %}>Tickets</a>
+      {% if user['role'] == 'customer' %}
+      <a href="/tickets" {% if active == 'tickets' %}aria-current="page"{% endif %}>My tickets</a>
       <a href="/tickets/new" {% if active == 'new' %}aria-current="page"{% endif %}>Raise ticket</a>
+      {% else %}
+      <a href="/tickets" {% if active == 'tickets' %}aria-current="page"{% endif %}>Ticket queue</a>
+      <a href="/tickets/new" {% if active == 'new' %}aria-current="page"{% endif %}>Log ticket</a>
+      {% endif %}
       {% if user['role'] == 'admin' %}
       <a href="/admin" {% if active == 'admin' %}aria-current="page"{% endif %}>Dashboard</a>
       {% endif %}
