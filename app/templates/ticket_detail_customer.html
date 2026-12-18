@@ -19,6 +19,17 @@
   <section class="card">
     <h2>What you reported</h2>
     <p class="prose">{{ ticket['description'] }}</p>
+    {% if attachments %}
+    <h3>Screenshots</h3>
+    <div class="hd-shot-grid" id="screenshot-list">
+      {% for a in attachments %}
+      <a class="hd-shot-card" href="/tickets/{{ ticket['id'] }}/attachments/{{ a['id'] }}" target="_blank" rel="noopener">
+        <img src="/tickets/{{ ticket['id'] }}/attachments/{{ a['id'] }}" alt="{{ a['original_name'] }}">
+        <span>{{ a['original_name'] }} · {{ (a['size_bytes'] / 1024)|round(1) }} KB</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
   </section>
   <aside class="card facts">
     <h2>Request details</h2>

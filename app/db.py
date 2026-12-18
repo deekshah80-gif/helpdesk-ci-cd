@@ -3,6 +3,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .security import hash_password
 
@@ -39,6 +40,16 @@ CREATE TABLE IF NOT EXISTS comments (
     body TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+    uploaded_by INTEGER NOT NULL REFERENCES users(id),
+    original_name TEXT NOT NULL,
+    stored_name TEXT UNIQUE NOT NULL,
+    content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 DEMO_USERS = [
@@ -57,6 +68,13 @@ def db_path():
     return os.environ.get("DB_PATH", "helpdesk.db")
 
 
+def upload_dir():
+    override = os.environ.get("UPLOAD_DIR")
+    if override:
+        return Path(override)
+    return Path(db_path()).resolve().parent / "uploads"
+
+
 @contextmanager
 def connect():
     conn = sqlite3.connect(db_path(), timeout=10)
@@ -70,6 +88,7 @@ def connect():
 
 
 def init_db():
+    upload_dir().mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:

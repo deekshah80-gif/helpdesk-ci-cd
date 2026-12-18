@@ -1,12 +1,18 @@
 """End-to-end tests: a real browser drives the deployed HelpDesk container."""
+import base64
 import uuid
 
 import pytest
 from selenium.webdriver.common.by import By
+from selenium.webdriver.remote.file_detector import LocalFileDetector
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 PASSWORDS = {"customer": "customer123", "agent": "agent123", "admin": "admin123"}
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+    "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
 
 def sign_in(driver, base_url, username):
@@ -18,14 +24,26 @@ def sign_in(driver, base_url, username):
     WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "current-role")))
 
 
-def raise_ticket(driver, base_url, title, priority="High"):
+def raise_ticket(driver, base_url, title, priority="High", screenshot_path=None):
     driver.get(f"{base_url}/tickets/new")
     driver.find_element(By.ID, "title").send_keys(title)
     driver.find_element(By.ID, "description").send_keys("Started this morning, nothing helps.")
     Select(driver.find_element(By.ID, "priority")).select_by_visible_text(priority)
     Select(driver.find_element(By.ID, "category")).select_by_visible_text("Network")
-    driver.find_element(By.ID, "submit-ticket").click()
-    WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "ticket-title")))
+    if screenshot_path is not None:
+        old_detector = driver.file_detector
+        driver.file_detector = LocalFileDetector()
+        try:
+            driver.find_element(By.ID, "screenshots").send_keys(str(screenshot_path))
+            driver.find_element(By.ID, "submit-ticket").click()
+            WebDriverWait(driver, 10).until(
+                EC.presence_of_element_located((By.ID, "ticket-title"))
+            )
+        finally:
+            driver.file_detector = old_detector
+    else:
+        driver.find_element(By.ID, "submit-ticket").click()
+        WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "ticket-title")))
 
 
 def unique_title(prefix):
@@ -62,21 +80,38 @@ def test_customer_raises_ticket_and_sees_it_in_the_list(driver, base_url):
     assert title in driver.find_element(By.ID, "ticket-table").text
 
 
-def test_agent_takes_and_resolves_a_ticket(driver, base_url):
+def test_customer_uploads_screenshot(driver, base_url, tmp_path):
+    shot = tmp_path / "screen.png"
+    shot.write_bytes(PNG_BYTES)
+    title = unique_title("Broken layout")
+    sign_in(driver, base_url, "customer")
+    raise_ticket(driver, base_url, title, screenshot_path=shot)
+    assert "screen.png" in driver.find_element(By.ID, "screenshot-list").text
+
+
+def test_admin_assigns_and_agent_resolves_a_ticket(driver, base_url):
     title = unique_title("Cannot reset password")
     sign_in(driver, base_url, "customer")
     raise_ticket(driver, base_url, title)
 
-    sign_in(driver, base_url, "agent")
+    sign_in(driver, base_url, "admin")
     driver.get(f"{base_url}/tickets")
     driver.find_element(By.LINK_TEXT, title).click()
+    Select(driver.find_element(By.ID, "assign-select")).select_by_visible_text(
+        "Alex Agent (agent)"
+    )
     driver.find_element(By.ID, "assign-btn").click()
     WebDriverWait(driver, 10).until(
         EC.text_to_be_present_in_element((By.ID, "ticket-status"), "In Progress"))
+    assert driver.find_element(By.ID, "ticket-agent").text == "Alex Agent"
+
+    sign_in(driver, base_url, "agent")
+    driver.get(f"{base_url}/tickets")
+    driver.find_element(By.LINK_TEXT, title).click()
+    assert len(driver.find_elements(By.ID, "assign-btn")) == 0
     driver.find_element(By.ID, "status-resolved").click()
     WebDriverWait(driver, 10).until(
         EC.text_to_be_present_in_element((By.ID, "ticket-status"), "Resolved"))
-    assert driver.find_element(By.ID, "ticket-agent").text == "Alex Agent"
 
 
 def test_admin_dashboard_totals_add_up(driver, base_url):

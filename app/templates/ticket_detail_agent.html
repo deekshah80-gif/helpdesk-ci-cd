@@ -19,6 +19,17 @@
   <section class="card">
     <h2>Customer report</h2>
     <p class="prose">{{ ticket['description'] }}</p>
+    {% if attachments %}
+    <h3>Screenshots</h3>
+    <div class="hd-shot-grid" id="screenshot-list">
+      {% for a in attachments %}
+      <a class="hd-shot-card" href="/tickets/{{ ticket['id'] }}/attachments/{{ a['id'] }}" target="_blank" rel="noopener">
+        <img src="/tickets/{{ ticket['id'] }}/attachments/{{ a['id'] }}" alt="{{ a['original_name'] }}">
+        <span>{{ a['original_name'] }} · {{ (a['size_bytes'] / 1024)|round(1) }} KB</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
   </section>
   <aside class="card facts">
     <h2>Queue controls</h2>
@@ -31,13 +42,32 @@
       <dt>Updated</dt><dd>{{ ticket['updated_at']|fmt }}</dd>
     </dl>
     <div class="actions">
-      {% if ticket['assigned_to'] != user['id'] %}
-      <form method="post" action="/tickets/{{ ticket['id'] }}/assign"><button class="btn primary" id="assign-btn">Take ticket</button></form>
+      {% if user['role'] == 'admin' %}
+      <form method="post" action="/tickets/{{ ticket['id'] }}/assign" class="hd-assign-form">
+        <label for="assign-select">Assign to</label>
+        <select id="assign-select" name="assigned_to" required>
+          <option value="">Select agent or admin</option>
+          {% for s_user in staff_users %}
+          <option value="{{ s_user['id'] }}" {% if ticket['assigned_to'] == s_user['id'] %}selected{% endif %}>{{ s_user['full_name'] }} ({{ s_user['role'] }})</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn primary" id="assign-btn">Assign ticket</button>
+      </form>
+      {% else %}
+      <p class="hd-assign-note">
+        {% if ticket['assigned_to'] == user['id'] %}
+          Assigned to you by admin.
+        {% elif ticket['agent_name'] %}
+          Assigned to {{ ticket['agent_name'] }}.
+        {% else %}
+          Waiting for admin assignment.
+        {% endif %}
+      </p>
       {% endif %}
       {% for s in statuses if s != ticket['status'] %}
       <form method="post" action="/tickets/{{ ticket['id'] }}/status">
         <input type="hidden" name="status" value="{{ s }}">
-        <button class="btn" id="status-{{ s|lower|replace(' ', '-') }}">Mark {{ s|lower }}</button>
+        <button class="btn {% if s == 'Resolved' %}hd-btn-resolve{% endif %}" id="status-{{ s|lower|replace(' ', '-') }}">Mark {{ s|lower }}</button>
       </form>
       {% endfor %}
     </div>

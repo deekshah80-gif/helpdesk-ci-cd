@@ -3,14 +3,16 @@ import json
 import os
 import sqlite3
 import urllib.request
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
@@ -18,6 +20,15 @@ from .db import CATEGORIES, PRIORITIES, STATUSES
 from .security import hash_password, sign, unsign, verify_password
 
 BASE_DIR = Path(__file__).parent
+MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024
+MAX_SCREENSHOT_COUNT = 5
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 
 # Shown in the sidebar so every deployment is visible on screen.
 BUILD = {
@@ -75,10 +86,10 @@ def require_staff(request):
     return user
 
 
-def require_admin(request):
+def require_admin(request, detail="The dashboard is only available to admins."):
     user = require_user(request)
     if user["role"] != "admin":
-        raise HTTPException(403, "The dashboard is only available to admins.")
+        raise HTTPException(403, detail)
     return user
 
 
@@ -146,8 +157,10 @@ PRIORITY_ORDER = (
 )
 ROLES = ["customer", "agent", "admin"]
 TICKET_SELECT = (
-    "SELECT t.*, u.full_name AS requester, a.full_name AS agent_name FROM tickets t "
-    "JOIN users u ON u.id = t.created_by LEFT JOIN users a ON a.id = t.assigned_to"
+    "SELECT t.*, u.full_name AS requester, a.full_name AS agent_name, "
+    "(SELECT COUNT(*) FROM attachments att WHERE att.ticket_id = t.id) AS shots "
+    "FROM tickets t JOIN users u ON u.id = t.created_by "
+    "LEFT JOIN users a ON a.id = t.assigned_to"
 )
 
 
@@ -162,6 +175,13 @@ def get_ticket(conn, ticket_id):
     return ticket
 
 
+def _staff_users(conn):
+    return conn.execute(
+        "SELECT id, full_name, username, role FROM users "
+        "WHERE role IN ('agent', 'admin') ORDER BY role, full_name"
+    ).fetchall()
+
+
 def add_comment(conn, ticket_id, user_id, body, kind="comment"):
     conn.execute(
         "INSERT INTO comments (ticket_id, user_id, kind, body, created_at) VALUES (?,?,?,?,?)",
@@ -169,12 +189,58 @@ def add_comment(conn, ticket_id, user_id, body, kind="comment"):
     )
 
 
+def _detect_image_type(data, filename):
+    ext = Path(filename).suffix.lower()
+    if ext not in IMAGE_TYPES:
+        return None, None
+    if ext == ".png" and data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if ext in (".jpg", ".jpeg") and data.startswith(b"\xff\xd8\xff"):
+        return ext, "image/jpeg"
+    if ext == ".gif" and (data.startswith(b"GIF87a") or data.startswith(b"GIF89a")):
+        return ".gif", "image/gif"
+    if ext == ".webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    return None, None
+
+
+async def _read_screenshots(form):
+    files = [
+        item for item in form.getlist("screenshots")
+        if isinstance(item, UploadFile) and item.filename
+    ]
+    if len(files) > MAX_SCREENSHOT_COUNT:
+        return None, f"You can attach up to {MAX_SCREENSHOT_COUNT} screenshots per ticket."
+    prepared = []
+    for item in files:
+        safe_name = Path(item.filename).name[:120]
+        data = await item.read(MAX_SCREENSHOT_BYTES + 1)
+        if not data:
+            continue
+        if len(data) > MAX_SCREENSHOT_BYTES:
+            return None, f"{safe_name} is larger than 5 MB. Upload a smaller screenshot."
+        ext, content_type = _detect_image_type(data, safe_name)
+        if not ext:
+            return None, (
+                f"{safe_name} is not a supported image. Use PNG, JPG, GIF, or WebP."
+            )
+        prepared.append({
+            "original_name": safe_name,
+            "stored_name": f"{uuid.uuid4().hex}{ext}",
+            "content_type": content_type,
+            "size_bytes": len(data),
+            "data": data,
+        })
+    return prepared, None
+
+
 def notify_slack(ticket_id, title, priority, requester):
     """Post to a Slack incoming webhook when an urgent ticket arrives (optional)."""
     url = os.environ.get("SLACK_WEBHOOK_URL")
     if not url:
         return
-    payload = {"text": f":rotating_light: {priority} ticket #{ticket_id} from {requester}: {title}"}
+    text = f":rotating_light: {priority} ticket #{ticket_id} from {requester}: {title}"
+    payload = {"text": text}
     request = urllib.request.Request(url, json.dumps(payload).encode(),
                                      {"Content-Type": "application/json"})
     try:
@@ -219,6 +285,7 @@ def ticket_list(
             "SELECT t.status, COUNT(*) FROM tickets t" + scope + " GROUP BY t.status",
             scope_args).fetchall())
         staff_counts = {}
+        staff_users = []
         if is_staff:
             staff_counts["unassigned"] = conn.execute(
                 "SELECT COUNT(*) FROM tickets WHERE assigned_to IS NULL"
@@ -231,12 +298,14 @@ def ticket_list(
                 "SELECT COUNT(*) FROM tickets "
                 "WHERE priority IN ('High', 'Urgent') AND status IN ('Open', 'In Progress')"
             ).fetchone()[0]
+        if user["role"] == "admin":
+            staff_users = _staff_users(conn)
     template_name = "tickets_agent.html" if is_staff else "tickets_customer.html"
     return render(
         request, template_name, user=user, active="tickets", tickets=tickets,
         counts=counts, statuses=STATUSES, current_status=status,
         mine=bool(mine), unassigned=bool(unassigned), urgent=bool(urgent),
-        staff_counts=staff_counts,
+        staff_counts=staff_counts, staff_users=staff_users,
     )
 
 
@@ -248,31 +317,57 @@ def new_ticket_page(request: Request):
 
 
 @app.post("/tickets/new")
-def create_ticket(request: Request, background: BackgroundTasks, title: str = Form(""),
-                  description: str = Form(""), priority: str = Form("Medium"),
-                  category: str = Form("Other")):
+async def create_ticket(request: Request, background: BackgroundTasks):
     user = require_user(request)
-    title, description = title.strip(), description.strip()
+    form = await request.form()
+    title = str(form.get("title", "")).strip()
+    description = str(form.get("description", "")).strip()
+    priority = str(form.get("priority", "Medium"))
+    category = str(form.get("category", "Other"))
     error = None
+    attachments = []
     if not title or len(title) > 120:
         error = "Give the ticket a title of up to 120 characters."
     elif not description:
         error = "Describe the problem so an agent can help."
     elif priority not in PRIORITIES or category not in CATEGORIES:
         error = "Choose a priority and a category from the lists."
+    else:
+        attachments, error = await _read_screenshots(form)
     if error:
-        form = {"title": title, "description": description, "priority": priority,
-                "category": category}
+        saved_form = {"title": title, "description": description, "priority": priority,
+                      "category": category}
         return render(request, "ticket_new.html", user=user, active="new", status_code=400,
-                      priorities=PRIORITIES, categories=CATEGORIES, form=form, error=error)
+                      priorities=PRIORITIES, categories=CATEGORIES, form=saved_form, error=error)
     stamp = db.now()
-    with db.connect() as conn:
-        cursor = conn.execute(
-            "INSERT INTO tickets (title, description, priority, category, created_by, "
-            "created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
-            (title, description, priority, category, user["id"], stamp, stamp),
-        )
-        ticket_id = cursor.lastrowid
+    upload_root = db.upload_dir()
+    written_paths = []
+    try:
+        if attachments:
+            upload_root.mkdir(parents=True, exist_ok=True)
+        with db.connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO tickets (title, description, priority, category, created_by, "
+                "created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+                (title, description, priority, category, user["id"], stamp, stamp),
+            )
+            ticket_id = cursor.lastrowid
+            for item in attachments:
+                dest = upload_root / item["stored_name"]
+                dest.write_bytes(item["data"])
+                written_paths.append(dest)
+                conn.execute(
+                    "INSERT INTO attachments (ticket_id, uploaded_by, original_name, "
+                    "stored_name, content_type, size_bytes, created_at) VALUES (?,?,?,?,?,?,?)",
+                    (
+                        ticket_id, user["id"], item["original_name"],
+                        item["stored_name"], item["content_type"], item["size_bytes"], stamp,
+                    ),
+                )
+    except Exception:
+        for path in written_paths:
+            path.unlink(missing_ok=True)
+        raise
     if priority in ("High", "Urgent"):
         background.add_task(notify_slack, ticket_id, title, priority, user["full_name"])
     return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
@@ -294,10 +389,40 @@ def ticket_detail(request: Request, ticket_id: int):
             comment_sql += " AND c.kind != 'internal'"
         comment_sql += " ORDER BY c.id"
         comments = conn.execute(comment_sql, (ticket_id,)).fetchall()
+        attachments = conn.execute(
+            "SELECT id, original_name, content_type, size_bytes, created_at "
+            "FROM attachments WHERE ticket_id = ? ORDER BY id", (ticket_id,)
+        ).fetchall()
+        staff_users = _staff_users(conn) if user["role"] == "admin" else []
     template_name = "ticket_detail_agent.html" if is_staff else "ticket_detail_customer.html"
     return render(
         request, template_name, user=user, active="tickets", ticket=ticket,
-        comments=comments, statuses=STATUSES, step=STATUSES.index(ticket["status"]),
+        comments=comments, attachments=attachments, staff_users=staff_users,
+        statuses=STATUSES, step=STATUSES.index(ticket["status"]),
+    )
+
+
+@app.get("/tickets/{ticket_id}/attachments/{attachment_id}")
+def ticket_attachment(request: Request, ticket_id: int, attachment_id: int):
+    user = require_user(request)
+    with db.connect() as conn:
+        ticket = get_ticket(conn, ticket_id)
+        if not can_view(user, ticket):
+            raise HTTPException(403, "You can only view screenshots for your own tickets.")
+        row = conn.execute(
+            "SELECT * FROM attachments WHERE id = ? AND ticket_id = ?",
+            (attachment_id, ticket_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "That screenshot does not exist.")
+    upload_root = db.upload_dir().resolve()
+    file_path = (upload_root / row["stored_name"]).resolve()
+    if file_path.parent != upload_root or not file_path.is_file():
+        raise HTTPException(404, "That screenshot file is missing.")
+    return FileResponse(
+        file_path,
+        media_type=row["content_type"],
+        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
@@ -309,22 +434,47 @@ def change_status(request: Request, ticket_id: int, status: str = Form("")):
     stamp = db.now()
     with db.connect() as conn:
         ticket = get_ticket(conn, ticket_id)
-        resolved_at = stamp if status == "Resolved" else ticket["resolved_at"]
-        conn.execute("UPDATE tickets SET status = ?, updated_at = ?, resolved_at = ? WHERE id = ?",
-                     (status, stamp, resolved_at, ticket_id))
-        add_comment(conn, ticket_id, user["id"], f"Status changed to {status}.", "event")
+        if status == "Resolved":
+            resolved_at = stamp
+        elif status in ("Open", "In Progress"):
+            resolved_at = None
+        else:
+            resolved_at = ticket["resolved_at"]
+        conn.execute(
+            "UPDATE tickets SET status = ?, updated_at = ?, resolved_at = ? WHERE id = ?",
+            (status, stamp, resolved_at, ticket_id),
+        )
+        add_comment(
+            conn, ticket_id, user["id"],
+            f"{user['full_name']} changed status to {status}.", "event",
+        )
     return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
 
 
 @app.post("/tickets/{ticket_id}/assign")
-def assign_ticket(request: Request, ticket_id: int):
-    user = require_staff(request)
+def assign_ticket(request: Request, ticket_id: int, assigned_to: str = Form("")):
+    user = require_admin(request, "Only admins can assign tickets.")
+    try:
+        assignee_id = int(assigned_to)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Choose an agent or admin to assign this ticket.")
     with db.connect() as conn:
         ticket = get_ticket(conn, ticket_id)
+        assignee = conn.execute(
+            "SELECT id, full_name, role FROM users WHERE id = ? AND role IN ('agent', 'admin')",
+            (assignee_id,),
+        ).fetchone()
+        if assignee is None:
+            raise HTTPException(400, "Tickets can only be assigned to an agent or admin.")
         status = "In Progress" if ticket["status"] == "Open" else ticket["status"]
-        conn.execute("UPDATE tickets SET assigned_to = ?, status = ?, updated_at = ? WHERE id = ?",
-                     (user["id"], status, db.now(), ticket_id))
-        add_comment(conn, ticket_id, user["id"], f"{user['full_name']} took this ticket.", "event")
+        conn.execute(
+            "UPDATE tickets SET assigned_to = ?, status = ?, updated_at = ? WHERE id = ?",
+            (assignee["id"], status, db.now(), ticket_id),
+        )
+        add_comment(
+            conn, ticket_id, user["id"],
+            f"{user['full_name']} assigned this ticket to {assignee['full_name']}.", "event",
+        )
     return RedirectResponse(f"/tickets/{ticket_id}", status_code=303)
 
 

@@ -1,11 +1,19 @@
+import base64
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app import db
 from app.main import app
 from app.security import hash_password, sign, unsign, verify_password
 
 PASSWORDS = {"customer": "customer123", "customer2": "customer123",
              "agent": "agent123", "admin": "admin123"}
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+    "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
 
 @pytest.fixture
@@ -22,10 +30,22 @@ def login(client, username):
     return client
 
 
-def raise_ticket(client, title="Printer is offline", priority="Medium"):
-    response = client.post("/tickets/new", data={
-        "title": title, "description": "It shows an error.", "priority": priority,
-        "category": "Hardware"})
+def user_id_for(username):
+    with db.connect() as conn:
+        return conn.execute(
+            "SELECT id FROM users WHERE username = ?", (username,)
+        ).fetchone()["id"]
+
+
+def raise_ticket(client, title="Printer is offline", priority="Medium", files=None):
+    response = client.post(
+        "/tickets/new",
+        data={
+            "title": title, "description": "It shows an error.", "priority": priority,
+            "category": "Hardware",
+        },
+        files=files,
+    )
     assert response.status_code == 303
     return int(response.headers["location"].rsplit("/", 1)[1])
 
@@ -76,7 +96,7 @@ def test_build_banner_is_rendered(client):
     assert 'id="build-banner"' in client.get("/login").text
 
 
-# ---- tickets
+# ---- tickets, assignment, resolution, screenshots
 
 def test_customer_raises_ticket_and_sees_it(client):
     login(client, "customer")
@@ -100,14 +120,42 @@ def test_customer_cannot_open_someone_elses_ticket(client):
     assert "Private ticket" not in client.get("/tickets").text
 
 
-def test_agent_takes_and_resolves_ticket(client):
+def test_admin_assigns_and_agent_resolves_ticket(client):
     login(client, "customer")
     ticket_id = raise_ticket(client)
+    agent_id = user_id_for("agent")
+
+    login(client, "customer")
+    assert client.post(
+        f"/tickets/{ticket_id}/assign", data={"assigned_to": str(agent_id)}
+    ).status_code == 403
+
     login(client, "agent")
-    assert client.post(f"/tickets/{ticket_id}/assign").status_code == 303
+    assert client.post(
+        f"/tickets/{ticket_id}/assign", data={"assigned_to": str(agent_id)}
+    ).status_code == 403
+
+    login(client, "admin")
+    assert client.post(
+        f"/tickets/{ticket_id}/assign", data={"assigned_to": str(agent_id)}
+    ).status_code == 303
     page = client.get(f"/tickets/{ticket_id}").text
     assert "In Progress" in page and "Alex Agent" in page
-    client.post(f"/tickets/{ticket_id}/status", data={"status": "Resolved"})
+
+    login(client, "agent")
+    assert client.post(
+        f"/tickets/{ticket_id}/status", data={"status": "Resolved"}
+    ).status_code == 303
+    assert 'id="ticket-status">Resolved' in client.get(f"/tickets/{ticket_id}").text
+
+
+def test_admin_can_resolve_ticket(client):
+    login(client, "customer")
+    ticket_id = raise_ticket(client, "Admin resolve check")
+    login(client, "admin")
+    assert client.post(
+        f"/tickets/{ticket_id}/status", data={"status": "Resolved"}
+    ).status_code == 303
     assert 'id="ticket-status">Resolved' in client.get(f"/tickets/{ticket_id}").text
 
 
@@ -116,6 +164,47 @@ def test_customer_cannot_change_status(client):
     ticket_id = raise_ticket(client)
     response = client.post(f"/tickets/{ticket_id}/status", data={"status": "Closed"})
     assert response.status_code == 403
+
+
+def test_customer_uploads_screenshot_and_other_customer_blocked(client):
+    login(client, "customer")
+    ticket_id = raise_ticket(
+        client,
+        "Blue screen error",
+        files=[("screenshots", ("error.png", PNG_BYTES, "image/png"))],
+    )
+    page = client.get(f"/tickets/{ticket_id}").text
+    assert "error.png" in page
+    match = re.search(r"/tickets/\d+/attachments/\d+", page)
+    assert match is not None
+    shot_url = match.group(0)
+
+    shot = client.get(shot_url)
+    assert shot.status_code == 200
+    assert shot.headers["content-type"] == "image/png"
+
+    login(client, "agent")
+    assert client.get(shot_url).status_code == 200
+
+    login(client, "admin")
+    assert client.get(shot_url).status_code == 200
+
+    login(client, "customer2")
+    assert client.get(shot_url).status_code == 403
+
+
+def test_invalid_screenshot_file_is_rejected(client):
+    login(client, "customer")
+    response = client.post(
+        "/tickets/new",
+        data={
+            "title": "Bad upload", "description": "Testing validation",
+            "priority": "Low", "category": "Other",
+        },
+        files=[("screenshots", ("fake.png", b"not-a-real-png", "image/png"))],
+    )
+    assert response.status_code == 400
+    assert "not a supported image" in response.text
 
 
 def test_comments_are_added_to_the_activity_feed(client):

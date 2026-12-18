@@ -278,3 +278,80 @@ body.role-admin .rail { border-right: 3px solid #7c3aed; }
 }
 .hd-radio { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; }
 .hd-radio-internal { color: #92400e; font-weight: 600; }
+/* ---- Assignment, Resolve, and Screenshot gallery ---- */
+.hd-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.hd-inline-assign {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+.hd-inline-assign select {
+  padding: 0.25rem 0.4rem;
+  font-size: 0.78rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+.hd-btn-resolve {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+.hd-btn-resolve:hover { background: #115e59; }
+
+.hd-assign-form {
+  display: grid;
+  gap: 0.45rem;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.35rem;
+  border-bottom: 1px solid #e2e8f0;
+  width: 100%;
+}
+.hd-assign-form label { font-size: 0.8rem; font-weight: 600; color: #475569; }
+.hd-assign-form select {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+.hd-assign-note {
+  margin: 0 0 0.45rem;
+  font-size: 0.82rem;
+  color: #64748b;
+  font-style: italic;
+}
+
+.hd-shot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.hd-shot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #334155;
+  background: #f8fafc;
+}
+.hd-shot-card img {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: #e2e8f0;
+}
+.hd-shot-card span {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
