@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Raise ticket · HelpDesk{% endblock %}
 {% block content %}
-<header class="page-head"><h1>Raise ticket</h1></header>
-<form method="post" action="/tickets/new" class="card form stack">
+<header class="page-head">
+  <div>
+    <p class="crumb"><a href="/tickets">{% if user['role'] == 'customer' %}My tickets{% else %}Ticket queue{% endif %}</a> / New</p>
+    <h1>{% if user['role'] == 'customer' %}Raise a ticket{% else %}Log a ticket{% endif %}</h1>
+  </div>
+</header>
+<form method="post" action="/tickets/new" enctype="multipart/form-data" class="card form stack">
   {% if error %}<p class="alert" id="form-error" role="alert">{{ error }}</p>{% endif %}
   <label>Title <input id="title" name="title" maxlength="120" required value="{{ form.get('title', '') }}"></label>
   <label>What is going wrong?
@@ -20,6 +25,9 @@
       </select>
     </label>
   </div>
-  <div><button type="submit" id="submit-ticket" class="btn primary">Raise ticket</button></div>
+  <label>Screenshots (optional — PNG, JPG, GIF, or WebP, up to 5 files, 5 MB each)
+    <input id="screenshots" name="screenshots" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+  </label>
+  <div><button type="submit" id="submit-ticket" class="btn primary">{% if user['role'] == 'customer' %}Raise ticket{% else %}Log ticket{% endif %}</button></div>
 </form>
 {% endblock %}
