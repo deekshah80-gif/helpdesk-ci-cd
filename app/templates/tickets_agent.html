@@ -51,6 +51,30 @@
     <td>{{ t['agent_name'] or 'Unassigned' }}</td>
     <td>{{ t['updated_at']|fmt }}</td>
     <td>
+          <td>
+      <div class="hd-row-actions">
+        {% if user['role'] == 'admin' %}
+        <form method="post" action="/tickets/{{ t['id'] }}/assign" class="hd-inline-assign">
+          <select name="assigned_to" aria-label="Assign ticket {{ t['id'] }}" required>
+            <option value="">Assign...</option>
+            {% for s_user in staff_users %}
+            <option value="{{ s_user['id'] }}" {% if t['assigned_to'] == s_user['id'] %}selected{% endif %}>{{ s_user['full_name'] }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn hd-btn-sm">Assign</button>
+        </form>
+        {% endif %}
+        {% if t['status'] not in ('Resolved', 'Closed') %}
+        <form method="post" action="/tickets/{{ t['id'] }}/status">
+          <input type="hidden" name="status" value="Resolved">
+          <button type="submit" class="btn hd-btn-sm hd-btn-resolve">Resolve</button>
+        </form>
+        {% else %}
+        <a href="/tickets/{{ t['id'] }}" class="hd-link-sm">Open</a>
+        {% endif %}
+      </div>
+    </td>
+
       {% if not t['assigned_to'] %}
       <form method="post" action="/tickets/{{ t['id'] }}/assign">
         <button type="submit" class="btn hd-btn-sm">Take</button>
